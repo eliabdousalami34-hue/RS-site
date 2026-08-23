@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>R.S — Administration</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -18,99 +18,130 @@
       <h1>Tableau de bord.</h1>
     </section>
 
+    <!-- Formulaire de connexion -->
     <section id="login">
       <form id="loginForm" class="card">
         <h2>Connexion</h2>
-        <label>Mot de passe
+        <label>
+          Mot de passe
           <input id="password" type="password" required>
         </label>
         <button class="primary">Se connecter</button>
-        <p id="loginMsg"></p>
+        <p id="loginMsg" style="color:red;margin-top:10px;"></p>
       </form>
     </section>
 
+    <!-- Tableau de bord (caché au début) -->
     <section id="dash" hidden>
       <div class="stats">
-        <div><b id="total">0</b><span>Total</span></div>
-        <div><b id="today">0</b><span>Aujourd’hui</span></div>
+        <div>
+          <b id="total">0</b>
+          <span>Total</span>
+        </div>
+        <div>
+          <b id="today">0</b>
+          <span>Aujourd’hui</span>
+        </div>
       </div>
+
       <button id="logout" class="ghost">Déconnexion</button>
-      <input id="search" placeholder="Rechercher">
+      <input id="search" placeholder="Rechercher par nom ou ID...">
+
       <div id="items"></div>
     </section>
   </main>
 
   <script>
-    const $ = s => document.querySelector(s);
+    const $ = (s) => document.querySelector(s);
     let rows = [];
 
-    const esc = v => String(v ?? '').replace(/[&<>"']/g, m => ({
+    // Échappe le HTML pour éviter les failles XSS
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (m) => ({
       '&': '&amp;',
       '<': '&lt;',
       '>': '&gt;',
       '"': '&quot;',
       "'": '&#039;'
-    }[m]));
+    })[m]);
 
+    // Charge les données
     async function load() {
-      let r = await fetch('/api/admin/submissions', {
-        credentials: 'include'
-      });
+      try {
+        const r = await fetch('/api/admin/submissions', {
+          credentials: 'include'
+        });
 
-      if (r.status === 401) {
-        $('#login').hidden = false;
-        $('#dash').hidden = true;
-        return;
+        if (r.status === 401) {
+          $('#login').hidden = false;
+          $('#dash').hidden = true;
+          return;
+        }
+
+        rows = await r.json();
+
+        const stats = await (await fetch('/api/admin/stats', {
+          credentials: 'include'
+        })).json();
+
+        $('#total').textContent = stats.total;
+        $('#today').textContent = stats.today;
+
+        $('#login').hidden = true;
+        $('#dash').hidden = false;
+        render();
+      } catch (err) {
+        console.error(err);
+        $('#loginMsg').textContent = 'Erreur de connexion au serveur';
       }
-
-      rows = await r.json();
-
-      let s = await (await fetch('/api/admin/stats', {
-        credentials: 'include'
-      })).json();
-
-      $('#total').textContent = s.total;
-      $('#today').textContent = s.today;
-      $('#login').hidden = true;
-      $('#dash').hidden = false;
-      render();
     }
 
+    // Affiche la liste
     function render() {
-      let q = $('#search').value.toLowerCase();
-      let a = rows.filter(x => (x.prenom + ' ' + x.nom + ' ' + x.id).toLowerCase().includes(q));
+      const q = $('#search').value.toLowerCase();
+      const filtered = rows.filter(x =>
+        (x.prenom + ' ' + x.nom + ' ' + x.id).toLowerCase().includes(q)
+      );
 
-      $('#items').innerHTML = a.map(x => `
+      $('#items').innerHTML = filtered.map(x => `
         <article class="record">
           <h3>${esc(x.prenom)} ${esc(x.nom)}</h3>
           <p>ID: ${esc(x.id)}</p>
           <p>Âge: ${esc(x.age)} · Téléphone: ${esc(x.telephone)}</p>
-          <p>Réseau: ${esc(x.reseau_principal || '—')} · Localisation: ${x.latitude && x.longitude ? esc(x.latitude + ', ' + x.longitude) : 'Non fournie'}</p>
-          <small>${new Date(x.created_at).toLocaleString('fr-FR')}</small><br>
+          <p>Réseau: ${esc(x.reseau_principal || '—')} · Localisation: ${
+            x.latitude && x.longitude
+              ? esc(x.latitude + ', ' + x.longitude)
+              : 'Non fournie'
+          }</p>
+          <small>${new Date(x.created_at).toLocaleString('fr-FR')}</small>
+          <br>
           <button onclick="del('${encodeURIComponent(x.id)}')">Supprimer</button>
         </article>
       `).join('') || '<p>Aucune participation.</p>';
     }
 
-    $('#loginForm').onsubmit = async e => {
+    // Connexion
+    $('#loginForm').onsubmit = async (e) => {
       e.preventDefault();
+      $('#loginMsg').textContent = '';
 
-      let r = await fetch('/api/admin/login', {
+      const r = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ password: $('#password').value })
       });
 
-      let j = await r.json();
+      const j = await r.json();
 
       if (!r.ok) {
-        $('#loginMsg').textContent = j.error;
+        $('#loginMsg').textContent = j.error || 'Mot de passe incorrect';
+        $('#password').value = '';
       } else {
         load();
       }
     };
 
+    // Déconnexion
     $('#logout').onclick = async () => {
       await fetch('/api/admin/logout', {
         method: 'POST',
@@ -119,18 +150,21 @@
       load();
     };
 
+    // Recherche en direct
     $('#search').oninput = render;
 
+    // Supprimer
     async function del(id) {
-      if (confirm('Supprimer définitivement ?')) {
-        await fetch('/api/admin/submissions/' + id, {
-          method: 'DELETE',
-          credentials: 'include'
-        });
-        load();
-      }
+      if (!confirm('Supprimer définitivement ?')) return;
+
+      await fetch('/api/admin/submissions/' + id, {
+        method: 'DELETE',
+        credentials: 'include'
+      });
+      load();
     }
 
+    // Lancement
     load();
   </script>
 </body>
