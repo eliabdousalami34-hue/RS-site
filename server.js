@@ -68,10 +68,22 @@ app.post("/api/submissions",(req,res)=>{
 });
 
 app.post("/api/admin/login",(req,res)=>{
- if(!ADMIN_PASSWORD)return res.status(500).json({error:"ADMIN_PASSWORD n'est pas configuré"});
- if(crypto.timingSafeEqual(Buffer.from(clean(req.body.password,200)),Buffer.from(ADMIN_PASSWORD)))
-   {req.session.admin=true;return res.json({ok:true});}
- res.status(401).json({error:"Mot de passe incorrect"});
+ const password = clean(req.body?.password, 200);
+
+ if(!ADMIN_PASSWORD) {
+   return res.status(500).json({
+     error:"ADMIN_PASSWORD n'est pas configuré"
+   });
+ }
+
+ if(password === ADMIN_PASSWORD) {
+   req.session.admin = true;
+   return res.json({ok:true});
+ }
+
+ res.status(401).json({
+   error:"Mot de passe incorrect"
+ });
 });
 app.post("/api/admin/logout",(req,res)=>req.session.destroy(()=>res.json({ok:true})));
 app.get("/api/admin/me",(req,res)=>res.json({authenticated:!!req.session.admin}));
