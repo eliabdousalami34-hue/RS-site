@@ -1,1 +1,211 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>R.S — Administration</title><link rel="stylesheet" href="style.css"></head><body><header><a class="logo" href="/">R<span>.S</span></a><a href="/">Site public</a></header><main><section class="hero compact"><p class="eyebrow">R.S • ADMINISTRATION</p><h1>Tableau de bord.</h1></section><section id="login"><form id="loginForm" class="card"><h2>Connexion</h2><label>Mot de passe<input id="password" type="password" required></label><button class="primary">Se connecter</button><p id="loginMsg"></p></form></section><section id="dash" hidden><div class="stats"><div><b id="total">0</b><span>Total</span></div><div><b id="today">0</b><span>Aujourd’hui</span></div></div><button id="logout" class="ghost">Déconnexion</button><input id="search" placeholder="Rechercher"><div id="items"></div></section></main><script>const $=s=>document.querySelector(s);let rows=[];const esc=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));async function load(){let r=await fetch('/api/admin/submissions');if(r.status===401){$('#login').hidden=false;$('#dash').hidden=true;return}rows=await r.json();let s=await(await fetch('/api/admin/stats')).json();$('#total').textContent=s.total;$('#today').textContent=s.today;$('#login').hidden=true;$('#dash').hidden=false;render()}function render(){let q=$('#search').value.toLowerCase();let a=rows.filter(x=>(x.prenom+' '+x.nom+' '+x.id).toLowerCase().includes(q));$('#items').innerHTML=a.map(x=>`<article class="record"><h3>${esc(x.prenom)} ${esc(x.nom)}</h3><p>ID: ${esc(x.id)}</p><p>Âge: ${esc(x.age)} · Téléphone: ${esc(x.telephone)}</p><p>Réseau: ${esc(x.reseau_principal||'—')} · Localisation: ${x.latitude&&x.longitude?esc(x.latitude+', '+x.longitude):'Non fournie'}</p><small>${new Date(x.created_at).toLocaleString('fr-FR')}</small><br><button onclick="del('${encodeURIComponent(x.id)}')">Supprimer</button></article>`).join('')||'<p>Aucune participation.</p>'}$('#loginForm').onsubmit=async e=>{e.preventDefault();let r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('#password').value})});let j=await r.json();if(!r.ok)$('#loginMsg').textContent=j.error;else load()};$('#logout').onclick=async()=>{await fetch('/api/admin/logout',{method:'POST'});load()};$('#search').oninput=render;async function del(id){if(confirm('Supprimer définitivement ?')){await fetch('/api/admin/submissions/'+id,{method:'DELETE'});load()}}load();</script></body></html>
+<script>
+const $ = s => document.querySelector(s);
+
+let rows = [];
+
+const esc = v =>
+  String(v ?? '').replace(/[&<>"']/g, m => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#039;'
+  }[m]));
+
+/* Vérifie si l'administrateur est déjà connecté */
+async function checkLogin() {
+  try {
+    const r = await fetch('/api/admin/me');
+
+    if (!r.ok) {
+      showLogin();
+      return;
+    }
+
+    const data = await r.json();
+
+    if (data.authenticated) {
+      await loadDashboard();
+    } else {
+      showLogin();
+    }
+  } catch (error) {
+    console.error('Erreur de vérification :', error);
+    showLogin();
+  }
+}
+
+/* Affiche la connexion */
+function showLogin(message = '') {
+  $('#login').hidden = false;
+  $('#dash').hidden = true;
+  $('#loginMsg').textContent = message;
+}
+
+/* Affiche le tableau de bord */
+async function loadDashboard() {
+  try {
+    const r = await fetch('/api/admin/submissions');
+
+    if (r.status === 401) {
+      showLogin('Session expirée.');
+      return;
+    }
+
+    if (!r.ok) {
+      throw new Error('Erreur lors du chargement des participations.');
+    }
+
+    rows = await r.json();
+
+    /* Les statistiques sont facultatives */
+    try {
+      const stats = await fetch('/api/admin/stats');
+
+      if (stats.ok) {
+        const s = await stats.json();
+        $('#total').textContent = s.total ?? 0;
+        $('#today').textContent = s.today ?? 0;
+      }
+    } catch (error) {
+      console.warn('Statistiques indisponibles :', error);
+    }
+
+    $('#login').hidden = true;
+    $('#dash').hidden = false;
+
+    render();
+
+  } catch (error) {
+    console.error('Erreur dashboard :', error);
+    showLogin('Impossible de charger le tableau de bord.');
+  }
+}
+
+/* Connexion */
+$('#loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+
+  const password = $('#password').value;
+  const loginMsg = $('#loginMsg');
+
+  loginMsg.textContent = 'Connexion...';
+
+  try {
+    const r = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        password: password
+      })
+    });
+
+    const data = await r.json();
+
+    if (!r.ok) {
+      loginMsg.textContent = data.error || 'Connexion refusée.';
+      return;
+    }
+
+    $('#password').value = '';
+    loginMsg.textContent = '';
+
+    await loadDashboard();
+
+  } catch (error) {
+    console.error('Erreur connexion :', error);
+    loginMsg.textContent = 'Impossible de contacter le serveur.';
+  }
+});
+
+/* Déconnexion */
+$('#logout').addEventListener('click', async () => {
+  try {
+    await fetch('/api/admin/logout', {
+      method: 'POST'
+    });
+  } finally {
+    showLogin();
+  }
+});
+
+/* Recherche */
+$('#search').addEventListener('input', render);
+
+/* Affichage des participations */
+function render() {
+  const q = $('#search').value.toLowerCase();
+
+  const filtered = rows.filter(x =>
+    `${x.prenom} ${x.nom} ${x.id}`
+      .toLowerCase()
+      .includes(q)
+  );
+
+  $('#items').innerHTML =
+    filtered.map(x => `
+      <article class="record">
+        <h3>${esc(x.prenom)} ${esc(x.nom)}</h3>
+
+        <p>ID: ${esc(x.id)}</p>
+
+        <p>
+          Âge: ${esc(x.age)}
+          · Téléphone: ${esc(x.telephone)}
+        </p>
+
+        <p>
+          Réseau: ${esc(x.reseau_principal || '—')}
+          · Localisation:
+          ${
+            x.latitude != null && x.longitude != null
+              ? esc(`${x.latitude}, ${x.longitude}`)
+              : 'Non fournie'
+          }
+        </p>
+
+        <small>
+          ${new Date(x.created_at).toLocaleString('fr-FR')}
+        </small>
+
+        <br>
+
+        <button onclick="del('${encodeURIComponent(x.id)}')">
+          Supprimer
+        </button>
+      </article>
+    `).join('') || '<p>Aucune participation.</p>';
+}
+
+/* Suppression */
+async function del(id) {
+  if (!confirm('Supprimer définitivement ?')) {
+    return;
+  }
+
+  try {
+    const r = await fetch(
+      '/api/admin/submissions/' + id,
+      {
+        method: 'DELETE'
+      }
+    );
+
+    if (!r.ok) {
+      alert('Impossible de supprimer cette participation.');
+      return;
+    }
+
+    await loadDashboard();
+
+  } catch (error) {
+    console.error('Erreur suppression :', error);
+    alert('Erreur lors de la suppression.');
+  }
+}
+
+/* Démarrage */
+checkLogin();
+</script>
