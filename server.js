@@ -1,16 +1,19 @@
-const express = require('express'),
-      session = require('express-session'),
-      rateLimit = require('express-rate-limit'),
-      { Pool } = require('pg'),
-      crypto = require('crypto'),
-      path = require('path');
+const express = require('express');
+const session = require('express-session');
+const rateLimit = require('express-rate-limit');
+const { Pool } = require('pg');
+const crypto = require('crypto');
+const path = require('path');
 
-const app = express(),
-      PORT = process.env.PORT || 3000,
-      pool = new Pool({
-        connectionString: process.env.DATABASE_URL,
-        ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
-      });
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.NODE_ENV === 'production'
+    ? { rejectUnauthorized: false }
+    : false
+});
 
 app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -27,7 +30,7 @@ app.use(session({
   }
 }));
 
-// Auth middleware
+// Middleware admin
 const auth = (req, res, next) =>
   req.session.admin ? next() : res.status(401).json({ error: 'Non autorisé' });
 
@@ -121,8 +124,8 @@ app.post('/api/submissions', async (req, res) => {
 
 // 🔥 ADMIN LOGIN SANS RATE LIMIT 🔥
 app.post('/api/admin/login', (req, res) => {
-  let p = String(req.body.password || ''),
-      a = process.env.ADMIN_PASSWORD || '';
+  let p = String(req.body.password || '');
+  let a = process.env.ADMIN_PASSWORD || '';
 
   if (!a || p !== a)
     return res.status(401).json({ error: 'Mot de passe incorrect' });
