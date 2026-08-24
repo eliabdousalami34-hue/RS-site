@@ -103,7 +103,7 @@ function render() {
     `).join('') || '<p>Aucune participation.</p>';
 }
 
-/* ---------------------- LOGIN ---------------------- */
+/* ---------------------- LOGIN (corrigé) ---------------------- */
 $('#loginForm').onsubmit = async e => {
   e.preventDefault();
 
@@ -114,10 +114,20 @@ $('#loginForm').onsubmit = async e => {
     body: JSON.stringify({ password: $('#password').value })
   });
 
-  let j = await r.json();
+  let text = await r.text();   // ← ne plante jamais
+  let j;
 
-  if (!r.ok) $('#loginMsg').textContent = j.error;
-  else load();
+  try {
+    j = JSON.parse(text);      // ← si c'est du JSON
+  } catch {
+    j = { error: text };       // ← si c'est du texte (ex: "Too many requests")
+  }
+
+  if (!r.ok) {
+    $('#loginMsg').textContent = j.error || "Erreur inconnue";
+  } else {
+    load();
+  }
 };
 
 /* ---------------------- LOGOUT ---------------------- */
