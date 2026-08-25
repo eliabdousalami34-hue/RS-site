@@ -8,6 +8,7 @@
 </head>
 
 <body>
+
 <header>
   <a class="logo" href="/">R<span>.S</span></a>
   <a href="/">Site public</a>
@@ -23,138 +24,506 @@
 
   <section id="login">
     <form id="loginForm" class="card">
-      <h2>Connexion</h2>
-      <label>Mot de passe
-        <input id="password" type="password" required>
+
+      <h2>Connexion automatique</h2>
+
+      <p>
+        Importe ton image administrateur pour te connecter.
+      </p>
+
+      <label>
+        Image administrateur
+        <input
+          id="adminImage"
+          type="file"
+          accept="image/*"
+          required
+        >
       </label>
-      <button class="primary">Se connecter</button>
+
+      <button class="primary" type="submit">
+        Importer l'image et se connecter
+      </button>
+
       <p id="loginMsg"></p>
+
     </form>
+  </section>
+
+  <!-- Configuration première utilisation -->
+  <section id="setup" hidden>
+
+    <form id="setupForm" class="card">
+
+      <h2>Première configuration</h2>
+
+      <p>
+        Aucune image administrateur n'est encore configurée.
+      </p>
+
+      <label>
+        Code de configuration
+        <input
+          id="setupToken"
+          type="password"
+          required
+        >
+      </label>
+
+      <button class="primary" type="submit">
+        Enregistrer mon image
+      </button>
+
+      <p id="setupMsg"></p>
+
+    </form>
+
   </section>
 
   <!-- Dashboard -->
   <section id="dash" hidden>
+
     <div class="stats">
-      <div><b id="total">0</b><span>Total</span></div>
-      <div><b id="today">0</b><span>Aujourd’hui</span></div>
+      <div>
+        <b id="total">0</b>
+        <span>Total</span>
+      </div>
+
+      <div>
+        <b id="today">0</b>
+        <span>Aujourd’hui</span>
+      </div>
     </div>
 
-    <button id="logout" class="ghost">Déconnexion</button>
-    <input id="search" placeholder="Rechercher">
+    <button id="logout" class="ghost">
+      Déconnexion
+    </button>
+
+    <input
+      id="search"
+      placeholder="Rechercher"
+    >
+
     <div id="items"></div>
+
   </section>
 
 </main>
 
 <script>
+
 const $ = s => document.querySelector(s);
+
 let rows = [];
 
-const esc = v => String(v ?? '').replace(/[&<>"']/g, m => ({
-  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#039;'
-}[m]));
+const esc = v => String(v ?? '').replace(
+  /[&<>"']/g,
+  m => ({
+    '&':'&amp;',
+    '<':'&lt;',
+    '>':'&gt;',
+    '"':'&quot;',
+    "'":'&#039;'
+  }[m])
+);
 
-/* ---------------------- CHARGEMENT ---------------------- */
-async function load() {
-  let r = await fetch('/api/admin/submissions', {
-    credentials: 'include'
+/* --------------------------------------------------
+   TRANSFORMER L'IMAGE EN DATA
+-------------------------------------------------- */
+
+function readImage(file) {
+
+  return new Promise((resolve, reject) => {
+
+    if (!file) {
+      reject(new Error('Aucune image sélectionnée'));
+      return;
+    }
+
+    if (!file.type.startsWith('image/')) {
+      reject(new Error('Le fichier doit être une image'));
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      reject(new Error('Image trop volumineuse (5 Mo maximum)'));
+      return;
+    }
+
+    const reader = new FileReader();
+
+    reader.onload = () => resolve(reader.result);
+
+    reader.onerror = () =>
+      reject(new Error('Impossible de lire l’image'));
+
+    reader.readAsDataURL(file);
   });
 
-  if (r.status === 401) {
-    $('#login').hidden = false;
-    $('#dash').hidden = true;
-    return;
-  }
-
-  rows = await r.json();
-
-  let s = await (await fetch('/api/admin/stats', {
-    credentials: 'include'
-  })).json();
-
-  $('#total').textContent = s.total;
-  $('#today').textContent = s.today;
-
-  $('#login').hidden = true;
-  $('#dash').hidden = false;
-
-  render();
 }
 
-/* ---------------------- RENDER ---------------------- */
+/* --------------------------------------------------
+   CHARGEMENT DU DASHBOARD
+-------------------------------------------------- */
+
+async function load() {
+
+  try {
+
+    const r = await fetch('/api/admin/submissions', {
+      credentials: 'include'
+    });
+
+    if (r.status === 401) {
+
+      $('#login').hidden = false;
+      $('#setup').hidden = true;
+      $('#dash').hidden = true;
+
+      return;
+    }
+
+    if (!r.ok) {
+
+      $('#loginMsg').textContent =
+        'Erreur de connexion au serveur.';
+
+      return;
+    }
+
+    rows = await r.json();
+
+    const statsResponse = await fetch(
+      '/api/admin/stats',
+      {
+        credentials: 'include'
+      }
+    );
+
+    const stats = await statsResponse.json();
+
+    $('#total').textContent = stats.total;
+    $('#today').textContent = stats.today;
+
+    $('#login').hidden = true;
+    $('#setup').hidden = true;
+    $('#dash').hidden = false;
+
+    render();
+
+  } catch (error) {
+
+    console.error(error);
+
+    $('#loginMsg').textContent =
+      'Impossible de contacter le serveur.';
+  }
+
+}
+
+/* --------------------------------------------------
+   RENDER
+-------------------------------------------------- */
+
 function render() {
-  let q = $('#search').value.toLowerCase();
-  let a = rows.filter(x =>
-    (x.prenom + ' ' + x.nom + ' ' + x.id).toLowerCase().includes(q)
+
+  const q =
+    $('#search').value.toLowerCase();
+
+  const filtered = rows.filter(x =>
+    (
+      x.prenom +
+      ' ' +
+      x.nom +
+      ' ' +
+      x.id
+    )
+    .toLowerCase()
+    .includes(q)
   );
 
   $('#items').innerHTML =
-    a.map(x => `
+    filtered.map(x => `
+
       <article class="record">
-        <h3>${esc(x.prenom)} ${esc(x.nom)}</h3>
-        <p>ID: ${esc(x.id)}</p>
-        <p>Âge: ${esc(x.age)} · Téléphone: ${esc(x.telephone)}</p>
-        <p>Réseau: ${esc(x.reseau_principal || '—')}
-           · Localisation: ${x.latitude && x.longitude ? esc(x.latitude + ', ' + x.longitude) : 'Non fournie'}
+
+        <h3>
+          ${esc(x.prenom)}
+          ${esc(x.nom)}
+        </h3>
+
+        <p>
+          ID: ${esc(x.id)}
         </p>
-        <small>${new Date(x.created_at).toLocaleString('fr-FR')}</small><br>
-        <button onclick="del('${encodeURIComponent(x.id)}')">Supprimer</button>
+
+        <p>
+          Âge: ${esc(x.age)}
+          · Téléphone:
+          ${esc(x.telephone)}
+        </p>
+
+        <p>
+          Réseau:
+          ${esc(x.reseau_principal || '—')}
+
+          · Localisation:
+          ${
+            x.latitude != null &&
+            x.longitude != null
+              ? esc(
+                  x.latitude +
+                  ', ' +
+                  x.longitude
+                )
+              : 'Non fournie'
+          }
+        </p>
+
+        <small>
+          ${new Date(
+            x.created_at
+          ).toLocaleString('fr-FR')}
+        </small>
+
+        <br>
+
+        <button
+          onclick="del('${encodeURIComponent(x.id)}')"
+        >
+          Supprimer
+        </button>
+
       </article>
-    `).join('') || '<p>Aucune participation.</p>';
+
+    `).join('') ||
+    '<p>Aucune participation.</p>';
+
 }
 
-/* ---------------------- LOGIN (corrigé) ---------------------- */
+/* --------------------------------------------------
+   CONNEXION PAR IMAGE
+-------------------------------------------------- */
+
 $('#loginForm').onsubmit = async e => {
+
   e.preventDefault();
 
-  let r = await fetch('/api/admin/login', {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password: $('#password').value })
-  });
+  const file =
+    $('#adminImage').files[0];
 
-  let text = await r.text();   // ← ne plante jamais
-  let j;
+  $('#loginMsg').textContent =
+    'Vérification de l’image...';
 
   try {
-    j = JSON.parse(text);      // ← si c'est du JSON
-  } catch {
-    j = { error: text };       // ← si c'est du texte (ex: "Too many requests")
+
+    const image =
+      await readImage(file);
+
+    const response =
+      await fetch(
+        '/api/admin/login-image',
+        {
+          method: 'POST',
+
+          credentials: 'include',
+
+          headers: {
+            'Content-Type':
+              'application/json'
+          },
+
+          body: JSON.stringify({
+            image
+          })
+        }
+      );
+
+    const text =
+      await response.text();
+
+    let result;
+
+    try {
+      result = JSON.parse(text);
+    } catch {
+      result = {
+        error: text
+      };
+    }
+
+    if (!response.ok) {
+
+      // Aucune image configurée
+      if (response.status === 404) {
+
+        $('#login').hidden = true;
+        $('#setup').hidden = false;
+
+        $('#loginMsg').textContent = '';
+
+        return;
+      }
+
+      $('#loginMsg').textContent =
+        result.error ||
+        'Image non reconnue.';
+
+      return;
+    }
+
+    $('#loginMsg').textContent =
+      'Connexion réussie !';
+
+    await load();
+
+  } catch (error) {
+
+    console.error(error);
+
+    $('#loginMsg').textContent =
+      error.message ||
+      'Erreur pendant la connexion.';
   }
 
-  if (!r.ok) {
-    $('#loginMsg').textContent = j.error || "Erreur inconnue";
-  } else {
-    load();
-  }
 };
 
-/* ---------------------- LOGOUT ---------------------- */
+/* --------------------------------------------------
+   PREMIÈRE CONFIGURATION
+-------------------------------------------------- */
+
+$('#setupForm').onsubmit = async e => {
+
+  e.preventDefault();
+
+  const file =
+    $('#adminImage').files[0];
+
+  const token =
+    $('#setupToken').value;
+
+  $('#setupMsg').textContent =
+    'Enregistrement...';
+
+  try {
+
+    const image =
+      await readImage(file);
+
+    const response =
+      await fetch(
+        '/api/admin/setup-image',
+        {
+          method: 'POST',
+
+          credentials: 'include',
+
+          headers: {
+            'Content-Type':
+              'application/json'
+          },
+
+          body: JSON.stringify({
+            image,
+            setupToken: token
+          })
+        }
+      );
+
+    const text =
+      await response.text();
+
+    let result;
+
+    try {
+      result = JSON.parse(text);
+    } catch {
+      result = {
+        error: text
+      };
+    }
+
+    if (!response.ok) {
+
+      $('#setupMsg').textContent =
+        result.error ||
+        'Impossible d’enregistrer l’image.';
+
+      return;
+    }
+
+    $('#setupMsg').textContent =
+      'Image enregistrée ! Connexion...';
+
+    await load();
+
+  } catch (error) {
+
+    console.error(error);
+
+    $('#setupMsg').textContent =
+      error.message ||
+      'Erreur.';
+  }
+
+};
+
+/* --------------------------------------------------
+   LOGOUT
+-------------------------------------------------- */
+
 $('#logout').onclick = async () => {
-  await fetch('/api/admin/logout', {
-    method: 'POST',
-    credentials: 'include'
-  });
+
+  await fetch(
+    '/api/admin/logout',
+    {
+      method: 'POST',
+      credentials: 'include'
+    }
+  );
+
+  $('#dash').hidden = true;
+  $('#login').hidden = false;
+
+  $('#adminImage').value = '';
+
   load();
 };
 
-/* ---------------------- SEARCH ---------------------- */
+/* --------------------------------------------------
+   RECHERCHE
+-------------------------------------------------- */
+
 $('#search').oninput = render;
 
-/* ---------------------- DELETE ---------------------- */
+/* --------------------------------------------------
+   DELETE
+-------------------------------------------------- */
+
 async function del(id) {
-  if (confirm('Supprimer définitivement ?')) {
-    await fetch('/api/admin/submissions/' + id, {
+
+  if (!confirm(
+    'Supprimer définitivement ?'
+  )) {
+    return;
+  }
+
+  await fetch(
+    '/api/admin/submissions/' + id,
+    {
       method: 'DELETE',
       credentials: 'include'
-    });
-    load();
-  }
+    }
+  );
+
+  load();
 }
 
-/* ---------------------- INIT ---------------------- */
+/* --------------------------------------------------
+   INIT
+-------------------------------------------------- */
+
 load();
+
 </script>
 
 </body>
